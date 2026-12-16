@@ -467,9 +467,18 @@
 
   /* SHIPPING / JOURNEY */
   #logistics,#journey{background:#fffdf7}
-  .orbit-stage{border:1px solid var(--line);border-radius:28px;background:radial-gradient(ellipse at 18% 8%,#fffdf7 0%,#f6efdd 48%,#e9dfc6 100%);box-shadow:var(--shadow)}
-  .orbit-copy h3{color:var(--green);font-size:clamp(1.9rem,3.4vw,2.6rem)}
-  .orbit-caption{color:var(--green);border-color:var(--line-strong);background:rgba(255,253,247,.85)}
+  .orbit-stage{border:1px solid rgba(201,162,75,.45);border-radius:28px;background:radial-gradient(760px 420px at 72% 42%,rgba(64,145,108,.55),transparent 62%),radial-gradient(520px 300px at 12% -6%,rgba(232,200,122,.20),transparent 58%),linear-gradient(155deg,#14452a,#081f12 82%);box-shadow:var(--shadow-lg)}
+  .orbit-stage:focus-visible{box-shadow:inset 0 0 0 2px var(--gold),var(--shadow-lg)}
+  .orbit-copy h3{color:#fff;font-size:clamp(1.9rem,3.4vw,2.6rem)}
+  .orbit-copy h3 em{color:var(--gold-2)}
+  .orbit-copy p{color:#e7dfc9}
+  .orbit-caption{color:var(--gold-2);border-color:rgba(232,200,122,.45);background:rgba(6,24,14,.72)}
+  .orbit-motion-btn{background:linear-gradient(180deg,#d8b25e,#bd9335);border-color:rgba(232,200,122,.7);color:#231a05;box-shadow:0 12px 26px -10px rgba(0,0,0,.65)}
+  .orbit-motion-btn:hover{background:linear-gradient(180deg,#e8c87a,#c9a24b)}
+  .orbit-motion-btn:focus-visible{outline-color:var(--gold-2)}
+  .orbit-loading,.orbit-fallback{color:#e7dfc9}
+  .orbit-loading span{border-color:rgba(232,200,122,.3);border-top-color:var(--gold-2)}
+  .orbit-fallback b{color:#fff}
   .ship-card{border:1px solid var(--line);border-radius:24px;padding:32px 30px;box-shadow:0 8px 26px rgba(12,43,26,.06)}
   .ship-head h3{color:var(--green);font-size:1.55rem}
   .ship-steps .n{background:var(--green);color:var(--gold-2)}
@@ -2206,7 +2215,7 @@
   var stageVisible = false;
   var tabVisible = !document.hidden;
   var ready = false;
-  var flightAngle = -0.7;
+  var flightAngle = 2.35; // start front-left, in plain sight — not behind the planet
   var bobPhase = 0;
 
   var renderer;
@@ -2216,18 +2225,22 @@
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   stage.insertBefore(renderer.domElement, stage.firstChild);
+  // A lost WebGL context (common on phones with two canvases on the page)
+  // must not leave a blank box: allow restore and repaint when it returns.
+  renderer.domElement.addEventListener('webglcontextlost', function(event){ event.preventDefault(); });
+  renderer.domElement.addEventListener('webglcontextrestored', function(){ resize(); });
 
   var scene = new THREE.Scene();
   var camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 30);
   camera.position.set(0, 0, 9);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
-  var hemi = new THREE.HemisphereLight(0xf1f5ff, 0x8aabc5, 1.4);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.42));
+  var hemi = new THREE.HemisphereLight(0xdff2e2, 0x1d4d2e, 0.72);
   scene.add(hemi);
-  var key = new THREE.DirectionalLight(0xfff8f1, 2.6);
+  var key = new THREE.DirectionalLight(0xfff3d6, 1.95);
   key.position.set(-3, 5, 5);
   scene.add(key);
-  var fill = new THREE.DirectionalLight(0xc5deff, 1.8);
+  var fill = new THREE.DirectionalLight(0x9fd4ff, 0.65);
   fill.position.set(3, 2, -2);
   scene.add(fill);
 
@@ -2246,7 +2259,7 @@
   // faint flight-path ring the plane follows
   var ring = new THREE.Mesh(
     new THREE.TorusGeometry(ORBIT_RADIUS, 0.011, 8, 160),
-    new THREE.MeshBasicMaterial({ color: 0x256b3d, transparent: true, opacity: 0.30 })
+    new THREE.MeshBasicMaterial({ color: 0xc9a24b, transparent: true, opacity: 0.55 })
   );
   ring.rotation.x = Math.PI / 2;
   orbitGroup.add(ring);
@@ -2257,8 +2270,8 @@
   function buildPlane(){
     var plane = new THREE.Group();
     var white = std(0xffffff, 0.42);
-    var green = std(0x1d4d2e, 0.5);
-    var green2 = std(0x256b3d, 0.5);
+    var green = std(0x2e7d4f, 0.5);
+    var green2 = std(0x3a9a63, 0.5);
     var amber = std(0xe09a2b, 0.5);
     var dark = std(0x2b3440, 0.35);
     var engineMat = std(0x9aa7a1, 0.4);
@@ -2334,6 +2347,7 @@
 
   // ---------- planet asset ----------
   var planetAsset = null;
+  var fallbackPlanet = null;
   var loader = new THREE.GLTFLoader();
   function fetchBuffer(url){
     return fetch(url).then(function(response){
@@ -2341,6 +2355,62 @@
       return response.arrayBuffer();
     });
   }
+  // If the model file ever fails to arrive (missing asset, slow network,
+  // unsupported texture), build a little world from geometry instead of
+  // leaving an empty stage — the plane, drag and Pause keep working.
+  function buildFallbackPlanet(){
+    var cv = document.createElement('canvas');
+    cv.width = 1024; cv.height = 512;
+    var ctx = cv.getContext('2d');
+    var ocean = ctx.createLinearGradient(0, 0, 0, 512);
+    ocean.addColorStop(0, '#2f9be8'); ocean.addColorStop(0.5, '#1b6fb8'); ocean.addColorStop(1, '#2f9be8');
+    ctx.fillStyle = ocean; ctx.fillRect(0, 0, 1024, 512);
+    var seed = 42;
+    function rnd(){ seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }
+    var land = ['#57a65a', '#7ab648', '#c9b458', '#3e8e4f'];
+    for(var i = 0; i < 46; i++){
+      var cx = rnd() * 1024, cy = 70 + rnd() * 372, blobs = 5 + Math.floor(rnd() * 7);
+      ctx.fillStyle = land[i % land.length];
+      for(var b = 0; b < blobs; b++){
+        var r = 14 + rnd() * 42;
+        ctx.beginPath();
+        ctx.ellipse(cx + (rnd() - 0.5) * 90, cy + (rnd() - 0.5) * 56, r, r * (0.55 + rnd() * 0.5), rnd() * 3.14, 0, 6.29);
+        ctx.fill();
+      }
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.32)';
+    for(var c = 0; c < 60; c++){
+      ctx.beginPath();
+      ctx.ellipse(rnd() * 1024, rnd() * 512, 26 + rnd() * 60, 7 + rnd() * 10, 0, 0, 6.29);
+      ctx.fill();
+    }
+    var texture = new THREE.CanvasTexture(cv);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    var group = new THREE.Group();
+    group.add(new THREE.Mesh(
+      new THREE.SphereGeometry(1, 48, 32),
+      new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85, metalness: 0 })
+    ));
+    var air = new THREE.Mesh(
+      new THREE.SphereGeometry(1.035, 48, 32),
+      new THREE.MeshBasicMaterial({ color: 0x7fc4ff, transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false })
+    );
+    group.add(air);
+    return group;
+  }
+  function useFallbackPlanet(){
+    if(planetAsset && !fallbackPlanet) return;
+    if(fallbackPlanet) return;
+    fallbackPlanet = buildFallbackPlanet();
+    planetAsset = fallbackPlanet;
+    planetGroup.add(fallbackPlanet);
+    ready = true;
+    if(loadingEl) loadingEl.style.display = 'none';
+    resize();
+  }
+  // Never sit on the loading spinner: if the model is still missing after
+  // 12 seconds, show the built world; the real model replaces it on arrival.
+  setTimeout(function(){ if(!ready) useFallbackPlanet(); }, 12000);
   fetchBuffer(MODEL_BASE + 'whimsical-world.glb').then(function(buffer){
     return loader.parseAsync(buffer, MODEL_BASE);
   }).then(function(gltf){
@@ -2360,13 +2430,15 @@
         }
       });
     });
+    if(fallbackPlanet){ planetGroup.remove(fallbackPlanet); fallbackPlanet = null; }
     planetAsset = planetScene;
     planetGroup.add(planetScene);
     ready = true;
     if(loadingEl) loadingEl.style.display = 'none';
+    resize(); // paint one frame now, even before the stage scrolls into view
   }).catch(function(err){
     if(window.console && console.warn) console.warn('orbit-flight-hero:', err);
-    fail();
+    useFallbackPlanet();
   });
 
   // ---------- sizing ----------
@@ -2375,13 +2447,18 @@
     var w = stage.clientWidth || 1, h = stage.clientHeight || 1;
     stageW = w; stageH = h;
     var small = w < 700;
-    var zoom = w / (small ? 5.65 : 5.25);
+    // Frame the whole little world — planet (diameter 4.5) plus the plane's
+    // orbit (diameter 6.1) — inside the stage at every width, instead of
+    // cropping it to a dome with the plane flying out of frame.
+    var zoom = Math.min(w / (small ? 7.6 : 8.6), h / (small ? 8.4 : 6.3));
     camera.left = -w / 2; camera.right = w / 2;
     camera.top = h / 2; camera.bottom = -h / 2;
     camera.zoom = zoom;
     camera.updateProjectionMatrix();
-    worldGroup.position.y = h / zoom * (small ? 0.08 : 0.19) - 2.17;
+    worldGroup.position.x = small ? 0 : 1.45; // clear of the copy on the left
+    worldGroup.position.y = small ? -0.85 : -0.18;
     renderer.setSize(w, h, false);
+    if(ready) renderer.render(scene, camera); // never leave a blank stage
   }
 
   // ---------- adaptive resolution ----------
